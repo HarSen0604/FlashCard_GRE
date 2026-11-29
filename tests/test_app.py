@@ -1,8 +1,9 @@
 import json,sqlite3,sys
+from datetime import datetime,timedelta,timezone
 from pathlib import Path
 import pytest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from app import create_app,connect
+from app import MAX_REVIEW_INTERVAL,cap_review_due,create_app,connect
 
 @pytest.fixture
 def env(tmp_path):
@@ -175,6 +176,12 @@ def test_revision_due_early_and_separate_counts(env):
     s=c.get('/api/status').json;assert s['revision_attempts']==1 and s['learning_attempts']==6 and s['learned']==2
     t[0]+=601;assert next_card(c,'review')['card']['id']==card_id
     rate(c,next_card(c,'review'),'easy');assert c.get('/api/status').json['revision_attempts']==2
+
+def test_learned_word_due_is_capped_at_one_week():
+    reviewed_at=datetime(2027,1,1,tzinfo=timezone.utc)
+    from fsrs import Card
+    card=Card(due=reviewed_at+timedelta(days=30))
+    assert cap_review_due(card,reviewed_at).due==reviewed_at+MAX_REVIEW_INTERVAL
 
 def test_undo_graduation_restores_entire_batch(env):
     _,c,t=env;graduate(c,t,2)
