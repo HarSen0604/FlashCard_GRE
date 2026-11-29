@@ -8,6 +8,12 @@ from fsrs import Scheduler,Card,Rating
 ROOT=Path(__file__).resolve().parent
 RATINGS={'again':Rating.Again,'good':Rating.Good,'easy':Rating.Easy}
 PROGRESS=('batches','members','schedules','events','presentation','review_queue')
+MAX_REVIEW_INTERVAL=timedelta(days=7)
+
+def cap_review_due(card,reviewed_at):
+    """Keep every learned word due for review within one week."""
+    card.due=min(card.due,reviewed_at+MAX_REVIEW_INTERVAL)
+    return card
 
 def connect(path):
     db=sqlite3.connect(path,timeout=15)
@@ -186,12 +192,14 @@ def create_app(database=None,clock=None):
                 if db.execute('SELECT count(*) FROM members WHERE batch_id=? AND ready=0',(batch['id'],)).fetchone()[0]==0:
                     for member in db.execute('SELECT card_id FROM members WHERE batch_id=?',(batch['id'],)).fetchall():
                         card,_=scheduler.review_card(Card(),Rating.Good,dt)
+                        cap_review_due(card,dt)
                         db.execute('INSERT INTO schedules(card_id,state,due) VALUES(?,?,?)',(member[0],card.to_json(),card.due.timestamp()))
                     db.execute('UPDATE batches SET completed_at=? WHERE id=?',(timestamp,batch['id']));graduated=True
             else:
                 row=db.execute('SELECT * FROM schedules WHERE card_id=?',(p['card_id'],)).fetchone()
                 early=int(row['due']>timestamp)
                 card,review=scheduler.review_card(Card.from_json(row['state']),RATINGS[rating],dt)
+                cap_review_due(card,dt)
                 log=review.to_json()
                 db.execute('UPDATE schedules SET state=?,due=?,last_rating=?,reviews=reviews+1 WHERE card_id=?',(card.to_json(),card.due.timestamp(),rating,p['card_id']))
             if p['mode']=='review-all':db.execute('UPDATE review_queue SET completed=1 WHERE card_id=?',(p['card_id'],))
